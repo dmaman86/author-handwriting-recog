@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from sklearn.model_selection import train_test_split
 
 from ...io import LoggerFactory
 from ..stores import HandwritingDatasetStore
@@ -19,6 +18,10 @@ class DatasetSplit:
 
 
 class SelectiveDataLoader:
+    """
+    Loads pre-partitioned spatially disjoint train, val, and test splits for a
+    selected subset of authors without random patch-level splitting.
+    """
 
     def __init__(
         self,
@@ -29,8 +32,11 @@ class SelectiveDataLoader:
     ) -> None:
         raw_dataset = dataset_store.load(dataset_path)
 
-        self.images_non_test = raw_dataset.non_test_images
-        self.labels_non_test = raw_dataset.non_test_labels
+        self.images_train = raw_dataset.train_images
+        self.labels_train = raw_dataset.train_labels
+
+        self.images_val = raw_dataset.val_images
+        self.labels_val = raw_dataset.val_labels
 
         self.images_test = raw_dataset.test_images
         self.labels_test = raw_dataset.test_labels
@@ -39,12 +45,13 @@ class SelectiveDataLoader:
         self.author_names = self.metadata["author_names"]
 
         self.seed = seed
-        self.authors = np.unique(self.labels_non_test)
+        self.authors = np.unique(self.labels_train)
         self.logger = logger
 
-
     def _select_author_indices(
-        self, authors: np.ndarray | list[int] | range, labels: np.ndarray
+        self,
+        authors: np.ndarray | list[int] | range,
+        labels: np.ndarray,
     ) -> np.ndarray:
         if isinstance(authors, range):
             authors = np.arange(authors.start, authors.stop)
@@ -54,63 +61,47 @@ class SelectiveDataLoader:
         mask = np.isin(labels, authors)
         return np.where(mask)[0]
 
-    def _train_validation_split(
-        self,
-        indices: np.ndarray,
-        validation_fraction: float,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        y_subset = self.labels_non_test[indices]
-
-        train_idx, val_idx = train_test_split(
-            indices,
-            test_size=validation_fraction,
-            stratify=y_subset,
-            random_state=self.seed,
-        )
-        return train_idx, val_idx
-
     def build(
         self,
         authors: np.ndarray | list[int] | range,
-        validation_fraction: float = 0.25,
+        validation_fraction: float | None = None,
     ) -> tuple[DatasetSplit, DatasetSplit, DatasetSplit]:
+        if validation_fraction is not None:
+            self.logger.warning(
+                "validation_fraction is ignored: train and val splits are "
+                "spatially pre-partitioned in the dataset."
+            )
 
-        indices = self._select_author_indices(authors, self.labels_non_test)
-        test_indices = self._select_author_indices(authors, self.labels_test)
+        train_idx = np.sort(self._select_author_indices(authors, self.labels_train))
+        val_idx = np.sort(self._select_author_indices(authors, self.labels_val))
+        test_idx = np.sort(self._select_author_indices(authors, self.labels_test))
 
-        train_idx, val_idx = self._train_validation_split(indices, validation_fraction)
-
-        train_idx = np.sort(train_idx)
-        val_idx = np.sort(val_idx)
-        test_indices = np.sort(test_indices)
-
-        selected_author_ids = np.unique(self.labels_non_test[indices])
+        selected_author_ids = np.unique(self.labels_train[train_idx])
         selected_author_names = [self.author_names[i] for i in selected_author_ids]
 
-        train_loader = ZarrLoader(images=self.images_non_test, indices=train_idx)
-        val_loader = ZarrLoader(images=self.images_non_test, indices=val_idx)
-        test_loader = ZarrLoader(images=self.images_test, indices=test_indices)
+        train_loader = ZarrLoader(images=self.images_train, indices=train_idx)
+        val_loader = ZarrLoader(images=self.images_val, indices=val_idx)
+        test_loader = ZarrLoader(images=self.images_test, indices=test_idx)
 
-        self._log_stats(indices, train_idx, val_idx, test_indices)
+        self._log_stats(train_idx, val_idx, test_idx)
 
         train = DatasetSplit(
-            labels=self.labels_non_test,
+            labels=self.labels_train,
             indices=train_idx,
             loader=train_loader,
             author_ids=selected_author_ids,
             author_names=selected_author_names,
         )
         val = DatasetSplit(
-            labels=self.labels_non_test,
+            labels=self.labels_val,
             indices=val_idx,
             loader=val_loader,
             author_ids=selected_author_ids,
             author_names=selected_author_names,
         )
-
         test = DatasetSplit(
             labels=self.labels_test,
-            indices=test_indices,
+            indices=test_idx,
             loader=test_loader,
             author_ids=selected_author_ids,
             author_names=selected_author_names,
@@ -120,30 +111,29 @@ class SelectiveDataLoader:
 
     def _log_stats(
         self,
-        indices: np.ndarray,
         train_idx: np.ndarray,
         val_idx: np.ndarray,
-        test_indices: np.ndarray,
+        test_idx: np.ndarray,
     ) -> None:
+        total_non_test = len(train_idx) + len(val_idx)
+        val_ratio = len(val_idx) / total_non_test if total_non_test > 0 else 0.0
 
-        self.logger.info(f"Total patches selected: {len(indices)}")
         self.logger.info(
-            f"Train: {len(train_idx)} | Val: {len(val_idx)} | Test: {len(test_indices)}"
+            f"Train: {len(train_idx)} | Val: {len(val_idx)} ({val_ratio:.2%}) | "
+            f"Test: {len(test_idx)}"
         )
 
-        unique, counts = np.unique(self.labels_non_test[indices], return_counts=True)
-        self.logger.info(
-            f"Avg non_test patches per author: {np.mean(counts):.2f} | "
-            f"Min: {np.min(counts)} | Max: {np.max(counts)}"
-        )
+        for split_name, labels, idxs in (
+            ("train", self.labels_train, train_idx),
+            ("val", self.labels_val, val_idx),
+            ("test", self.labels_test, test_idx),
+        ):
+            _, counts = np.unique(labels[idxs], return_counts=True)
+            if counts.size > 0:
+                self.logger.info(
+                    f"Avg {split_name} patches per author: {np.mean(counts):.2f} | "
+                    f"Min: {np.min(counts)} | Max: {np.max(counts)}"
+                )
 
-        unique_test, counts_test = np.unique(
-            self.labels_test[test_indices], return_counts=True
-        )
-        self.logger.info(
-            f"Avg test patches per author: {np.mean(counts_test):.2f} | "
-            f"Min: {np.min(counts_test)} | Max: {np.max(counts_test)}"
-        )
-
-        self.logger.info(f"Image shape: {self.images_non_test.shape[1:]}")
-        self.logger.info(f"Zarr chunk shape: {self.images_non_test.chunks}")
+        self.logger.info(f"Image shape: {self.images_train.shape[1:]}")
+        self.logger.info(f"Zarr chunk shape: {self.images_train.chunks}")

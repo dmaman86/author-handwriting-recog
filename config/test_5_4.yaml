@@ -1,6 +1,6 @@
 dataset:
-      patch_version: patch_180x360_stride_30x90
-      version: "20261206-152904" # o "latest"
+      patch_version: morphological_split/patch_180x360_stride_30x90
+      version: "20261210-114804"
       variant: 4_ImagesLinesRemoved
 
 model:

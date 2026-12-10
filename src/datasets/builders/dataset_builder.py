@@ -12,6 +12,7 @@ from ..loaders import AuthorMetadataLoader
 from .author_dataset_builder import AuthorDatasetBuilder
 
 if TYPE_CHECKING:
+    from ..splitting import AuthorSplitDiagnostics, SpatialDocumentSplitter
     from ..stores import HandwritingDatasetStore
 
 
@@ -31,6 +32,7 @@ class DatasetBuilder:
         load_fn: Callable[[Path], Any],
         directory: str | Path,
         filename: str,
+        spatial_splitter: SpatialDocumentSplitter | None = None,
     ) -> None:
         self.authors = self._get_author_names(authors)
 
@@ -51,11 +53,12 @@ class DatasetBuilder:
             transformer=transformer,
             patch_extractor=self.patch_extractor,
             load_fn=load_fn,
+            spatial_splitter=spatial_splitter,
         )
         self.directory = directory
         self.filename = filename
 
-    def build_dataset(self, author: str, label_id: int) -> None:
+    def build_dataset(self, author: str, label_id: int) -> AuthorSplitDiagnostics | None:
         author_info = self.author_metadata_loader.build_author_data(
             author_id=author,
         )
@@ -63,6 +66,7 @@ class DatasetBuilder:
             info=author_info,
             label_id=label_id,
         )
+        diagnostics = dataset.diagnostics
 
         self.dataset_store.append_author(
             directory=self.directory,
@@ -71,6 +75,7 @@ class DatasetBuilder:
         )
         del author_info, dataset
         gc.collect()
+        return diagnostics
 
     def _get_author_names(self, authors: list[str]) -> list[str]:
         # get only the file name without extension

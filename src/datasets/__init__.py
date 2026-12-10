@@ -1,19 +1,44 @@
-from .builders import (AuthorDataset, AuthorDatasetBuilder, DatasetBuilder,
-                       PatchDataset)
-from .loaders import (AuthorInfo, AuthorMetadataLoader, DatasetSplit,
-                      SelectiveDataLoader, ZarrLoader)
-
-from .stores import HandwritingDatasetStore
+from .builders import (
+    AuthorDataset,
+    AuthorDatasetBuilder,
+    DatasetBuilder,
+    PatchDataset,
+)
+from .loaders import (
+    AuthorInfo,
+    AuthorMetadataLoader,
+    DatasetSplit,
+    SelectiveDataLoader,
+    ZarrLoader,
+)
+from .splitting import (
+    AuthorSplitDiagnostics,
+    BoundingBox,
+    SpatialDocumentSplitter,
+    SpatialSplitConfig,
+    SpatialSplitPlan,
+    SpatialSplitVisualizer,
+    summarize_diagnostics,
+)
+from .stores import HandwritingDatasetStore, RawHandwritingDataset
 
 __all__ = [
-    "SelectiveDataLoader",
-    "DatasetBuilder",
-    "ZarrLoader",
-    "DatasetSplit",
-    "AuthorMetadataLoader",
-    "AuthorDatasetBuilder",
     "AuthorDataset",
-    "PatchDataset",
+    "AuthorDatasetBuilder",
     "AuthorInfo",
+    "AuthorMetadataLoader",
+    "AuthorSplitDiagnostics",
+    "BoundingBox",
+    "DatasetBuilder",
+    "DatasetSplit",
     "HandwritingDatasetStore",
+    "PatchDataset",
+    "RawHandwritingDataset",
+    "SelectiveDataLoader",
+    "SpatialDocumentSplitter",
+    "SpatialSplitConfig",
+    "SpatialSplitPlan",
+    "SpatialSplitVisualizer",
+    "ZarrLoader",
+    "summarize_diagnostics",
 ]
