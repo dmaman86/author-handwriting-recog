@@ -1,0 +1,17 @@
+jedi
+matplotlib
+numba<0.65.0    # match Colab cuml/cudf
+numcodecs
+numpy
+opencv-python
+pandas==2.2.3  # pinned to match google-colab 1.0.0
+pillow
+pyyaml
+requests==2.34.2    # match google-colab 1.0.0
+scikit-learn
+scipy
+seaborn
+tensorflow
+tqdm
+umap-learn
+zarr

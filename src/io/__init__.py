@@ -6,7 +6,7 @@ from .file_system import FileSystem
 from .image_ops import ImageAnalyzer, ImageTransformer, PatchExtractor
 from .logging import LoggerFactory
 # Serialization - Initialize singleton and export functions
-from .serializers import (BaseSerializer, SerializerFactory, ZarrArrayWrapper,
+from .serializers import (BaseSerializer, SerializerFactory, ZarrSerializer,
                           get_by_extension, get_for_file, list_extensions,
                           load, save)
 
@@ -26,7 +26,7 @@ __all__ = [
     # Serialization classes (for advanced usage)
     "BaseSerializer",
     "SerializerFactory",
-    "ZarrArrayWrapper",
+    "ZarrSerializer",
     # Exceptions
     "DeserializationError",
     "SerializationError",

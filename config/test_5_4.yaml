@@ -1,5 +1,7 @@
-project_path: drive/MyDrive/author-handwriting-recog
-dataset: dataset_4_ImagesLinesRemoved_20260310-153450
+dataset:
+      patch_version: patch_180x360_stride_30x90
+      version: "20261206-152904" # o "latest"
+      variant: 4_ImagesLinesRemoved
 
 model:
   type: triplet

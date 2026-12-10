@@ -27,9 +27,9 @@ class AuthorDatasetBuilder:
         images_dir: str | Path,
         transformer: ImageTransformer,
         patch_extractor: PatchExtractor,
-        load_fn: Callable[[Path], dict],
+        load_fn: Callable[[Path], np.ndarray],
     ) -> None:
-        self.images_dir = images_dir
+        self.images_dir = Path(images_dir)
         self.transformer = transformer
         self.patch_extractor = patch_extractor
         self.load_fn = load_fn
@@ -41,7 +41,6 @@ class AuthorDatasetBuilder:
         return self.transformer.binarize_and_invert(raw_image.copy())
 
     def _build_test_data(self, image: np.ndarray, info: AuthorInfo) -> list[np.ndarray]:
-
         test_top = info.test_area_top
         test_bottom = info.test_area_bottom
         segment = image[test_top:test_bottom, :]

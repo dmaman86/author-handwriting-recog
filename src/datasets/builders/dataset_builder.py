@@ -1,12 +1,18 @@
+from __future__ import annotations
+
 import gc
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+from typing import Any, TYPE_CHECKING
 
 from ...io import ImageAnalyzer, ImageTransformer, PatchExtractor
 from ..loaders import AuthorMetadataLoader
 from .author_dataset_builder import AuthorDatasetBuilder
+
+if TYPE_CHECKING:
+    from ..stores import HandwritingDatasetStore
 
 
 class DatasetBuilder:
@@ -21,9 +27,9 @@ class DatasetBuilder:
         threshold: float,
         analyzer: ImageAnalyzer,
         transformer: ImageTransformer,
-        save_fn: Callable[[str, dict], None],
-        load_fn: Callable[[Path], dict],
-        directory: str,
+        dataset_store: HandwritingDatasetStore,
+        load_fn: Callable[[Path], Any],
+        directory: str | Path,
         filename: str,
     ) -> None:
         self.authors = self._get_author_names(authors)
@@ -35,13 +41,13 @@ class DatasetBuilder:
             stride_dim=strides,
             empty_threshold=threshold,
         )
-        self.save_fn = save_fn
+        self.dataset_store = dataset_store
         self.author_metadata_loader = AuthorMetadataLoader(
             parent_path=mat_dir,
             load_fn=load_fn,
         )
         self.author_dataset_builder = AuthorDatasetBuilder(
-            image_dir=images_dir,
+            images_dir=images_dir,
             transformer=transformer,
             patch_extractor=self.patch_extractor,
             load_fn=load_fn,
@@ -58,10 +64,10 @@ class DatasetBuilder:
             label_id=label_id,
         )
 
-        self.save_fn(
+        self.dataset_store.append_author(
             directory=self.directory,
-            data=dataset,
             filename=self.filename,
+            author_dataset=dataset,
         )
         del author_info, dataset
         gc.collect()

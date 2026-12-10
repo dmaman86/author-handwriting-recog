@@ -3,6 +3,8 @@ from .builders import (AuthorDataset, AuthorDatasetBuilder, DatasetBuilder,
 from .loaders import (AuthorInfo, AuthorMetadataLoader, DatasetSplit,
                       SelectiveDataLoader, ZarrLoader)
 
+from .stores import HandwritingDatasetStore
+
 __all__ = [
     "SelectiveDataLoader",
     "DatasetBuilder",
@@ -13,4 +15,5 @@ __all__ = [
     "AuthorDataset",
     "PatchDataset",
     "AuthorInfo",
+    "HandwritingDatasetStore",
 ]

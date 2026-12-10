@@ -1,10 +1,11 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-import zarr
 from sklearn.model_selection import train_test_split
 
 from ...io import LoggerFactory
+from ..stores import HandwritingDatasetStore
 from .zarr_loader import ZarrLoader
 
 
@@ -21,25 +22,26 @@ class SelectiveDataLoader:
 
     def __init__(
         self,
-        dataset_path: str,
+        dataset_path: str | Path,
+        dataset_store: HandwritingDatasetStore,
         logger: LoggerFactory,
         seed: int | None = None,
     ) -> None:
-        root = zarr.open(dataset_path, mode="r")
+        raw_dataset = dataset_store.load(dataset_path)
 
-        self.images_non_test = root["non_test"]["images"]
-        self.labels_non_test = root["non_test"]["labels"][:]
+        self.images_non_test = raw_dataset.non_test_images
+        self.labels_non_test = raw_dataset.non_test_labels
 
-        self.images_test = root["test"]["images"]
-        self.labels_test = root["test"]["labels"][:]
+        self.images_test = raw_dataset.test_images
+        self.labels_test = raw_dataset.test_labels
 
-        self.metadata = dict(root.attrs)
+        self.metadata = raw_dataset.metadata
         self.author_names = self.metadata["author_names"]
 
         self.seed = seed
         self.authors = np.unique(self.labels_non_test)
-
         self.logger = logger
+
 
     def _select_author_indices(
         self, authors: np.ndarray | list[int] | range, labels: np.ndarray

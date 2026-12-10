@@ -8,15 +8,10 @@ import zarr
 from ..exceptions import DeserializationError, SerializationError
 from .base_serializer import BaseSerializer
 
-try:
-    # Zarr 2.x
-    DirectoryStore = zarr.DirectoryStore
-except AttributeError:
-    # Zarr 3.x
-    try:
-        from zarr.storage import DirectoryStore
-    except ImportError:
-        DirectoryStore = None
+# Keep the Zarr v2 on-disk format: it stays readable by both zarr 2.x and
+# 3.x and matches the datasets already generated and archived.
+ZARR_FORMAT = 2
+ATTRS_KEY = "attrs"
 
 
 class ZarrSerializer(BaseSerializer):
@@ -37,139 +32,110 @@ class ZarrSerializer(BaseSerializer):
             shuffle=numcodecs.Blosc.BITSHUFFLE,
         )
 
-    def extensions(self) -> list[str]:
+    @classmethod
+    def extensions(cls) -> list[str]:
         return [".zarr"]
 
-    def save(self, directory: str | Path, data: Any, filename: str) -> None:
+    def save(
+            self, 
+            directory: str | Path, 
+            data: dict[str, Any],
+            filename: str,
+            **kwargs: Any
+        ) -> None:
+        self._write(directory=directory, data=data, filename=filename, mode="w")
+
+    def append(
+            self,
+            directory: str | Path,
+            data: dict[str, Any],
+            filename: str,
+            **kwargs: Any
+    ) -> None:
+        self._write(directory=directory, data=data, filename=filename, mode="a")
+
+    def _write(
+            self,
+            directory: str | Path,
+            data: dict[str, Any],
+            filename: str,
+            mode: str = "w"
+    ) -> None:
+        if not isinstance(data, dict) or not data:
+            raise SerializationError("Data to save in Zarr must be a non-empty dict.")
+
         dir_path = self.fs.ensure_directory(directory)
         file_path = dir_path / filename
 
-        if DirectoryStore is None:
-            raise SerializationError("Zarr DirectoryStore not available.")
+        try:
+            root = zarr.open_group(
+                str(file_path),
+                mode=mode,
+                zarr_format=ZARR_FORMAT,
+            )
+            self._write_tree(root, data)
+        except SerializationError:
+            raise
+        except Exception as e:
+            raise SerializationError(f"Failed to write Zarr group at {file_path}: {e}") from e
 
-        store = DirectoryStore(str(file_path))
+    def _write_tree(self, group: zarr.Group, node: dict[str, Any]) -> None:
+        for key, value in node.items():
+            if key == ATTRS_KEY:
+                if not isinstance(value, dict):
+                    raise SerializationError(
+                        f"Expected a dict for '{ATTRS_KEY}', got {type(value).__name__}"
+                    )
+                group.attrs.update(value)
+            elif isinstance(value, dict):
+                subgroup = group.require_group(key)
+                self._write_tree(subgroup, value)
+            elif isinstance(value, np.ndarray):
+                self._append_array(group, key, value)
+            else:
+                raise SerializationError(
+                    f"Unsupported value type for key '{key}': {type(value).__name__}. "
+                    "Expected dict or np.ndarray."
+                )
 
-        if self.fs.directory_exists(file_path):
-            root = zarr.open_group(store=store, mode="a")
-        else:
-            root = zarr.group(store=store, overwrite=True)
+    def _append_array(self, group: zarr.Group, name: str, values: np.ndarray) -> None:
+        if values.ndim == 0:
+            raise SerializationError(
+                f"Cannot append scalar value for array '{name}'. Expected an array with at least one dimension."
+            )
 
-        has_patches = all(key in data for key in ["test", "non_test"])
-        has_metadata = "metadata" in data
-
-        if not has_patches and not has_metadata:
-            raise SerializationError("Nothing to save.")
-
-        if has_patches:
-            self._handle_append(root, data)
-        if has_metadata:
-            self._handle_metadata(root, data["metadata"])
-
-    def _handle_append(
-        self,
-        root: zarr.Group,
-        data: dict[str, Any],
-    ) -> None:
-        for split in ("test", "non_test"):
-            split_data = data.get(split)
-            images = split_data.get("images")
-            labels = split_data.get("labels")
-            self._append_split(root, split, images, labels)
-
-    def _append_split(
-        self,
-        root: zarr.Group,
-        split: str,
-        images: np.ndarray,
-        labels: np.ndarray,
-    ) -> None:
-        group = root.require_group(split)
-
-        if "images" not in group:
-            group.create_dataset(
-                "images",
-                data=images,
-                maxshape=(None, *images.shape[1:]),
-                chunks=(self.chunk_size, *images.shape[1:]),
-                compressor=self.compressor,
-                dtype=images.dtype,
+        if name not in group:
+            array = group.create_array(
+                name,
+                shape=(0, *values.shape[1:]),
+                chunks=(self.chunk_size, *values.shape[1:]),
+                dtype=values.dtype,
+                compressors=self.compressor,
             )
         else:
-            z_images = group["images"]
+            array = group[name]
+            if array.shape[1:] != values.shape[1:]:
+                raise SerializationError(
+                    f"Incompatible shape for array '{name}': "
+                    f"expected trailing shape {array.shape[1:]}, got {values.shape[1:]}"
+                )
 
-            old_size = z_images.shape[0]
-            new_size = old_size + images.shape[0]
+        if values.shape[0] == 0:
+            return
 
-            new_shape = (new_size, *z_images.shape[1:])
-            z_images.resize(new_shape)
+        old_size = array.shape[0]
+        new_size = old_size + values.shape[0]
+        array.resize((new_size, *array.shape[1:]))
+        array[old_size:new_size] = values
 
-            z_images[old_size:new_size] = images
-
-        if "labels" not in group:
-            group.create_dataset(
-                "labels",
-                data=labels,
-                maxshape=(None,),
-                chunks=(self.chunk_size,),
-                compressor=self.compressor,
-                dtype=labels.dtype,
-            )
-        else:
-            z_labels = group["labels"]
-
-            old_size = z_labels.shape[0]
-            new_size = old_size + labels.shape[0]
-
-            new_shape = (new_size,)
-            z_labels.resize(new_shape)
-
-            z_labels[old_size:new_size] = labels
-
-    def _handle_metadata(self, root: zarr.Group, metadata: dict):
-        root.attrs.update(metadata)
-
-    def load(self, file_path: str | Path) -> dict[str, Any]:
+    def load(self, file_path: str | Path, **kwargs) -> zarr.Group:
+        """Open a Zarr group in read-only mode."""
         dataset_path = self.normalize_path(file_path)
 
         if not self.fs.directory_exists(dataset_path):
-            raise DeserializationError("Dataset does not exist.")
+            raise DeserializationError(f"Zarr store does not exist: {dataset_path}")
 
-        if DirectoryStore is None:
-            raise DeserializationError("Zarr DirectoryStore not available.")
-
-        store = DirectoryStore(str(dataset_path))
-        root = zarr.open_group(store=store, mode="r")
-        dataset = {}
-
-        for split in ("test", "non_test"):
-            if split in root:
-                images = root[split]["images"]
-                labels = root[split]["labels"]
-                dataset[split] = (images, labels)
-
-        dataset["metadata"] = dict(root.attrs)
-        return dataset
-
-
-class ZarrArrayWrapper:
-
-    def __init__(self, zarr_array: zarr.Array) -> None:
-        self.zarr_array = zarr_array
-
-    def __len__(self):
-        return self.zarr_array.shape[0]
-
-    def __getitem__(self, key):
-        return self.zarr_array[key]
-
-    def __iter__(self):
-        for i in range(len(self)):
-            yield self.zarr_array[i]
-
-    @property
-    def shape(self):
-        return self.zarr_array.shape
-
-    @property
-    def dtype(self):
-        return self.zarr_array.dtype
+        try:
+            return zarr.open_group(str(dataset_path), mode='r')
+        except Exception as e:
+            raise DeserializationError(f"Failed to open Zarr store: {dataset_path}") from e

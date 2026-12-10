@@ -23,7 +23,7 @@ from .mat_serializer import MatSerializer
 from .npy_serializer import NpySerializer
 from .pickle_serializer import PickleSerializer
 from .serializer_factory import SerializerFactory
-from .zarr_serializer import ZarrArrayWrapper, ZarrSerializer
+from .zarr_serializer import ZarrSerializer
 
 # Re-export factory methods as module-level convenience functions
 save = SerializerFactory.save
@@ -50,6 +50,5 @@ __all__ = [
     "NpySerializer",
     "PickleSerializer",
     "ZarrSerializer",
-    "ZarrArrayWrapper",
 ]
 

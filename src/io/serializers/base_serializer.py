@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..file_system import FileSystem
@@ -18,31 +18,23 @@ class BaseSerializer(ABC):
     - Use injected FileSystem for file operations
     """
 
-    def __init__(self, file_system: "FileSystem"):
-        """
-        Initialize serializer with file system dependency.
-
-        Args:
-            file_system: FileSystem instance for file operations
-        """
+    def __init__(self, file_system: "FileSystem") -> None:
         self.fs = file_system
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, abstract: bool = False, **kwargs: Any) -> None:
         """
         Automatically register each concrete serializer subclass
         with the SerializerFactory when the class is defined.
         """
         super().__init_subclass__(**kwargs)
 
-        # Avoid registering abstract intermediate classes
-        if not getattr(cls, "__abstractmethods__", None):
-            # Lazy import to avoid circular dependency
+        if not abstract:
             from .serializer_factory import SerializerFactory
-
             SerializerFactory.register(cls)
 
+    @classmethod
     @abstractmethod
-    def extensions(self) -> list[str]:
+    def extensions(cls) -> list[str]:
         """
         Return list of file extensions this serializer handles.
         Returns:
@@ -51,28 +43,16 @@ class BaseSerializer(ABC):
         pass
 
     @abstractmethod
-    def save(self, directory: str | Path, data, filename: str):
+    def save(self, directory: str | Path, data: Any, filename: str, **kwargs: Any) -> None:
         """
         Save data to the given directory with the provided filename.
-
-        Args:
-            directory: Target directory where the file will be stored.
-            data: The object to be saved.
-            filename: The name of the file, including extension
-            (e.g. 'config.json').
         """
         pass
 
     @abstractmethod
-    def load(self, file_path: str | Path):
+    def load(self, file_path: str | Path, **kwargs: Any) -> Any:
         """
         Load and return data from the given file path.
-
-        Args:
-            file_path: Full path to the file.
-
-        Returns:
-            Loaded object, depending on the serializer.
         """
         pass
 
